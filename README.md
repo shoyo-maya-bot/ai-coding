@@ -10,7 +10,7 @@
 | 役割 | 置き場 | 内容 |
 |---|---|---|
 | ルール（唯一の正） | [guidelines/](guidelines/README.md) | 規約・構成・品質ゲート・レビュー観点・AI 活用の原則。AI も人もここだけを根拠にする |
-| 検証 | [template/build.gradle](template/build.gradle)、[tools/spec-trace](tools/spec-trace/)、[scripts/](scripts/) | 決定論ゲート D1〜D11（コンパイル・規約・テスト・分岐網羅・バグパターン・SQL・対応表の実在・設計書ドリフト・ルールの裏付け） |
+| 検証 | [template/build.gradle](template/build.gradle)、[tools/spec-trace](tools/spec-trace/)、[scripts/](scripts/) | 決定論ゲート D1〜D12（コンパイル・規約・テスト・分岐網羅・バグパターン・SQL・対応表の実在・設計書ドリフト・ルールの裏付け・ミューテーションテスト） |
 | 実行 | [.github/agents/](.github/agents/)、[.github/prompts/](.github/prompts/) | 役割別のエージェント（計画・実装・テスト・突合・進行） |
 | 下準備 | [tools/test-scaffold](tools/test-scaffold/) | Excel のテスト仕様書から JUnit 5 のテストの雛形を作る（LLM を使わない。本体は `fail` で、雛形のままでは通らない） |
 
@@ -77,7 +77,7 @@ ai-coding/
 │   ├── instructions/             # ファイルの種類ごとのルール（Java・テスト・Mapper）
 │   ├── skills/                   # 圧縮したドメイン知識（メッセージ ID・Mapper・バッチ）
 │   ├── dependabot.yml            # Actions・Gradle・pip（tools/ の 2 つ）の更新を月 1 回提案
-│   └── workflows/                # ci（D1〜D11・Python 3.10・security）、codeql、deps-lock、spec-pin、template-drift
+│   └── workflows/                # ci（D1〜D12・Python 3.10・security）、codeql、deps-lock、spec-pin、template-drift
 ├── guidelines/                   # ルールの唯一の正
 ├── template/                     # 生成先の Spring Boot プロジェクト（品質ゲート入り）
 ├── traceability/
@@ -102,7 +102,8 @@ ai-coding/
 | D3 | 単体テスト | D9 | Mapper XML の `${}` 禁止 |
 | D4 | 分岐網羅（Service・Job） | D10 | Karate シナリオの実在・有効性 |
 | D5 | SpotBugs | D11 | ルールとチェックの対応（越権・空文化の検出）と、ゲートの弱体化の検出 |
-| D6 | 実装の実在 | N1〜N6 | AI レビュー（設計書との突合。補助） |
+| D6 | 実装の実在 | D12 | ミューテーションテスト（PIT の見逃しがすべて理由付きで仕分けてある） |
+| | | N1〜N6 | AI レビュー（設計書との突合。補助） |
 
 CI は `scripts/verify-gates.sh`（Linux）と `scripts\verify-gates.ps1`（Windows PowerShell 5.1）を呼ぶだけで、手元の verify-gates と同じ内容・同じ順に実行します
 （中身は [guidelines/quality-gates.md](guidelines/quality-gates.md)）。PR は全要件 `implemented` 以上、main への push は `--final`（全要件 `proven`）です。
@@ -125,7 +126,8 @@ D10 の Karate シナリオは CI では実行しません（起動中のアプ�
   verify-gates の `spec_trace check` から `--enforce-drift`・`--require`・`--test-results` を外す、も検出します
 - D2・D5 の設定ファイル（`checkstyle.xml`・`exclude.xml`）も、基準（`traceability/gate-config-baseline.yaml`）より弱くすると
   D11 が検出します。強める変更はそのまま通り、設定値の変更・除外の追加はレビューの承認後に
-  `python scripts/verify_authority.py --write-baseline` で基準を同じ PR で更新します
+  `python scripts/verify_authority.py --write-baseline` で基準を同じ PR で更新します。D12 の `scripts/pitest.gradle` は、
+  どの設定でも検出を弱められるので、変えるときは常に同じ手順で基準を更新します
 
 verify-gates の `docs` ゲートでは、ドキュメントと設定ファイルを検査します（`python scripts/check_docs.py`、ネットワーク不要）。
 
@@ -150,6 +152,7 @@ verify-gates の `docs` ゲートでは、ドキュメントと設定ファイ�
 
 | 時期 | 変更 | 影響 |
 |---|---|---|
+| 2026-12 | D12（ミューテーションテスト）を追加。PIT を `scripts/pitest.gradle`（初期化スクリプト。`template/` は変えない）で付け、見逃し・未実行がすべて `traceability/mutation-triage.yaml` に理由付きで仕分けてあるかを `scripts/check_mutation.py` で判定。手元で早く確かめるための、変えたクラスだけの実行（`--changed-since`・`-PpitTargets`）と前回の結果の使い回し（`-PpitHistory`）。D11 が `pitest.gradle` の基準との違いと、ゲートの経路での `pitTargets`・`pitHistory` を検出 | 見逃しを足すコード・テストの変更は、テストを足すか一覧に理由を書かないと D12 で落ちる。verify-gates が PIT の分（このリポジトリで 30〜40 秒ほど）長くなる。`pitest.gradle` を変える PR は `--write-baseline` で基準も更新する |
 | 2026-10（第 8 回） | D11: verify-gates・ワークフローで spec-trace の `--min-asserts` を 1 未満（0・変数）にする、verify-gates の `spec_trace check` から `--enforce-drift`・`--require`・`--test-results` を外す、を検出。CI に Python 3.10 のジョブ（ツールのテスト・D11・docs）を追加。Dependabot の pip に `tools/test-scaffold` を追加。README の権限の説明・「実案件で使う」の手順（UPSTREAM.yaml・D11 の対象・ネットワーク）を実際に合わせた | `--min-asserts 0` などで D7 を弱めた verify-gates は D11 で落ちる。3.10 で動かない書き方は CI の `python-min` で落ちる |
 | 2026-10 | template を写し元（dev-environment 7c81560）に合わせた: 内容の違う重複を終了コード 6（APPW0002）で知らせる、CSV の引用符に対応、409 の応答にメールアドレスを入れない、ジョブ ID の照合を `@ConditionalOnProperty` と同じに（大文字小文字を区別しない）、バッチの起動失敗も終了コード 8、Dockerfile の例を追加。Checkstyle・spec-trace に合わせた差分は template/UPSTREAM.yaml に理由付きで記録 | 重複の内容が違う行は 4 ではなく 6 で終わる。APPE0003 の文言が変わる |
 | 2026-10（第 7 回） | D11: `ignoreFailures = !false` のような式・変数での弱体化（リテラル以外の値）、ゲートのタスクの `onlyIf { … }`、`checkstyle.xml` のモジュールの削除・設定の変更・抑止のフィルタ、SpotBugs の `exclude.xml` への除外の追加、`build.gradle` での設定ファイルの差し替えを検出（基準は `traceability/gate-config-baseline.yaml`）。test-scaffold の `--merge`: 項番を振り直した仕様書でも名前だけで照合せず、雛形の目印と観点で対応づける（項番が同じでも観点が違えば別のケースとして別名で足し、警告）。`--proofs-out` は既存のメソッドを既存の名前で書く | Checkstyle の設定値を変える・SpotBugs の除外を足す PR は、`--write-baseline` で基準も更新しないと D11 で落ちる。項番を振り直した仕様書で `--merge` すると、警告が出て（`--strict` なら終了コード 1）、新しいケースが `_2` 付きの名前で足される |

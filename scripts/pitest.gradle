@@ -1,0 +1,38 @@
+// D12 反証（ミューテーションテスト）: template/build.gradle を変えずに PIT を付ける初期化スクリプト
+//   template/gradlew -p template --init-script ../scripts/pitest.gradle pitest
+//   template/gradlew -p template --init-script ../scripts/pitest.gradle pitest -PpitHistory -PpitTargets=com.example.app.order.OrderImportService
+//   （--init-script のパスは -p で指定したフォルダ（template）からの相対）
+// 判定は scripts/check_mutation.py（見逃し・未実行が traceability/mutation-triage.yaml に仕分けてあるか）
+initscript {
+    repositories { gradlePluginPortal() }
+    dependencies { classpath 'info.solidsoft.gradle.pitest:gradle-pitest-plugin:1.19.0' }
+}
+
+rootProject {
+    pluginManager.withPlugin('java') {
+        apply plugin: info.solidsoft.gradle.pitest.PitestPlugin
+        pitest {
+            junit5PluginVersion = '1.2.3'
+            // プラグインが足す junit-platform-launcher（1.x）は JUnit 6 と合わずに止まるので、テスト側の launcher を使う
+            addJUnitPlatformLauncher = false
+            targetClasses = ['com.example.app.*']
+            targetTests = ['com.example.app.*']   // Karate（起動中のアプリが要る）は含めない。対象を絞ってもテストは全部から選ぶ
+            excludedClasses = ['*Configuration', '*Config']   // Spring の Bean 定義は単体テストで振る舞いを確かめる対象にしない
+            outputFormats = ['XML', 'HTML']
+            timestampedReports = false
+            failWhenNoMutations = false
+            // -PpitHistory で前回の結果を使い回す（PIT の試験的な機能。変わっていないと判断したクラスは流し直さない）。
+            // ほかのクラスの変更の影響を見落として古い結果を使うことがあるので、手元で早く確かめるときだけ使う。
+            // verify-gates・CI では使わず毎回全部流す（D11 が検出する）。置き場所は build/ の下（clean で消える）
+            if (project.hasProperty('pitHistory')) {
+                historyInputLocation = layout.buildDirectory.file('pit-history/history.bin')
+                historyOutputLocation = layout.buildDirectory.file('pit-history/history.bin')
+            }
+            // -PpitTargets=a.b.C,a.b.D で対象のクラスを絞る（scripts/check_mutation.py --changed-since で作れる）
+            // 手元で早く確かめるためのもの。verify-gates・CI では使わない（D11 が検出する）
+            if (project.hasProperty('pitTargets')) {
+                targetClasses = project.property('pitTargets').toString().split(',').collect { it.trim() }.findAll { it }
+            }
+        }
+    }
+}

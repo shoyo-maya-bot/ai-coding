@@ -35,6 +35,9 @@ rules:
   - id: R-AUTHORITY
     source: guidelines/traceability.md#2 つのグラフ
     enforcement: machine
+  - id: R-MUTATION
+    source: guidelines/quality-gates.md#反証（ミューテーションテスト）
+    enforcement: machine
   - id: R-LAYER
     source: guidelines/coding-standards.md#層の責務
     enforcement: human
@@ -79,6 +82,9 @@ checks:
   - id: D11
     rules: [R-AUTHORITY]
     implemented_by: verify_authority.py
+  - id: D12
+    rules: [R-MUTATION]
+    implemented_by: check_mutation.py
   - id: N1
     rules: [R-DESIGN-COVERAGE]
     implemented_by: reviewer

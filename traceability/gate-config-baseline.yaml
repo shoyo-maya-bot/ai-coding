@@ -1,4 +1,4 @@
-# D2（checkstyle.xml）・D5（exclude.xml）の基準。
+# D2（checkstyle.xml）・D5（exclude.xml）・D12（scripts/pitest.gradle）の基準。
 # scripts/verify_authority.py（D11）がこれより弱い設定を検出する。更新は
 # python scripts/verify_authority.py --write-baseline（強める変更、またはレビューで承認した除外のときだけ）
 checkstyle_modules:
@@ -36,3 +36,30 @@ spotbugs_excludes:
 - <Match><Bug pattern='EI_EXPOSE_REP2'></Bug><Class name='~com\\.example\\.app\\..*(Controller|Service|Job|Fetcher|Handler)'></Class></Match>
 - <Match><Bug pattern='EI_EXPOSE_REP,EI_EXPOSE_REP2'></Bug><Class name='~com\\.example\\.app\\..*\\.(ErrorResponse|ImportResult)'></Class></Match>
 - <Match><Bug pattern='DM_EXIT'></Bug><Class name='com.example.app.AppApplication'></Class></Match>
+pitest_gradle:
+- initscript {
+- repositories { gradlePluginPortal() }
+- dependencies { classpath 'info.solidsoft.gradle.pitest:gradle-pitest-plugin:1.19.0' }
+- '}'
+- rootProject {
+- pluginManager.withPlugin('java') {
+- 'apply plugin: info.solidsoft.gradle.pitest.PitestPlugin'
+- pitest {
+- junit5PluginVersion = '1.2.3'
+- addJUnitPlatformLauncher = false
+- targetClasses = ['com.example.app.*']
+- targetTests = ['com.example.app.*']
+- excludedClasses = ['*Configuration', '*Config']
+- outputFormats = ['XML', 'HTML']
+- timestampedReports = false
+- failWhenNoMutations = false
+- if (project.hasProperty('pitHistory')) {
+- historyInputLocation = layout.buildDirectory.file('pit-history/history.bin')
+- historyOutputLocation = layout.buildDirectory.file('pit-history/history.bin')
+- '}'
+- if (project.hasProperty('pitTargets')) {
+- targetClasses = project.property('pitTargets').toString().split(',').collect { it.trim() }.findAll { it }
+- '}'
+- '}'
+- '}'
+- '}'

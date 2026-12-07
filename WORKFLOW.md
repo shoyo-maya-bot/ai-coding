@@ -22,9 +22,9 @@
 | 2 | `/ai-code traceability/specs/<機能>.yaml` | ソースを作り、D1・D2・D5・D9 を通す（自動修正は最大 3 回） | **RP2**: 層の責務、例外・メッセージ ID、SQL、トランザクション、除外の追加が無いか | 3 回で通らない・同じエラーが続く → AI が止まって人に戻す（下記） |
 | 3 | （テスト仕様書が Excel なら先に `/ai-test-scaffold`）`/ai-test traceability/specs/<機能>.yaml` | 単体テスト・Karate を作り、対応表を proven に | **RP3**: 期待値が設計書由来か、異常系・境界値、アサーションが弱くないか | 分岐網羅（D4）が足りない → 理由を説明させる。閾値は下げない |
 | 4 | `/ai-review traceability/specs/<機能>.yaml` | 設計書とコードの判定表（N1〜N6）。コードは直さない | **RP4**: NG・要確認を全部判断。設計書の誤りは修正依頼を起票 | NG → フェーズ 2 か 3 に差し戻す |
-| 5 | `/ai-pr JOB0001` | 全ゲート（D1〜D11）を再実行し、PR 本文を下書き | **RP5**: CI 全通過、PR 本文、変更範囲が計画どおり | CI の失敗 → 該当フェーズに戻る |
+| 5 | `/ai-pr JOB0001` | 全ゲート（D1〜D12）を再実行し、PR 本文を下書き | **RP5**: CI 全通過、PR 本文、変更範囲が計画どおり | CI の失敗 → 該当フェーズに戻る |
 
-ゲートの中身（D1〜D11、N1〜N6）は [guidelines/quality-gates.md](guidelines/quality-gates.md)。ローカルで CI と同じ順に流すには:
+ゲートの中身（D1〜D12、N1〜N6）は [guidelines/quality-gates.md](guidelines/quality-gates.md)。ローカルで CI と同じ順に流すには:
 
 ```bash
 ./scripts/verify-gates.sh            # Windows: .\scripts\verify-gates.ps1

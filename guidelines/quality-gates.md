@@ -8,12 +8,13 @@ CI（`.github/workflows/ci.yml`）も同じスクリプトを呼ぶので、手�
 | 順 | ゲート | 実行するもの |
 |---|---|---|
 | 1 | D1〜D5・D9 | `template/gradlew -p template --continue qualityGate` |
-| 2 | ツールのテスト | `pytest tools/spec-trace/tests tools/test-scaffold/tests tests` |
-| 3 | lint | `ruff check` と `ruff format --check`（tools・scripts・tests） |
-| 4 | D6〜D8・D10 | `spec-trace check traceability/specs --enforce-drift --require <状態> --test-results template/build/test-results/test` |
-| 5 | D11 | `scripts/verify_authority.py` |
-| 6 | docs | `scripts/check_docs.py` |
-| 7 | template のずれ | `scripts/check_template_drift.py`（写し元を取得するのでネットワークが要る） |
+| 2 | D12 | `template/gradlew -p template --init-script ../scripts/pitest.gradle pitest` のあと `scripts/check_mutation.py` |
+| 3 | ツールのテスト | `pytest tools/spec-trace/tests tools/test-scaffold/tests tests` |
+| 4 | lint | `ruff check` と `ruff format --check`（tools・scripts・tests） |
+| 5 | D6〜D8・D10 | `spec-trace check traceability/specs --enforce-drift --require <状態> --test-results template/build/test-results/test` |
+| 6 | D11 | `scripts/verify_authority.py` |
+| 7 | docs | `scripts/check_docs.py` |
+| 8 | template のずれ | `scripts/check_template_drift.py`（写し元を取得するのでネットワークが要る） |
 
 `<状態>` は、既定（PR と同じ）が `implemented`、`--final`（Windows は `-Final`。main と同じ）が `proven` です。
 
@@ -29,7 +30,8 @@ CI（`.github/workflows/ci.yml`）も同じスクリプトを呼ぶので、手�
 | D8 | 設計書ドリフト | 承認時の設計書ハッシュと一致。完了時（`--final` = `--require proven`）はハッシュの記録（pin）も必須 | `spec-trace check --enforce-drift`（`trace.spec_drift`・`trace.source_unpinned`） |
 | D9 | SQL の安全性 | Mapper XML と Mapper インターフェースの `@Select`・`@Insert`・`@Update`・`@Delete` に `${}` が無い（`@SelectProvider` など Java で組み立てる SQL はレビューで確かめる） | `verifyMapperSql` |
 | D10 | 結合シナリオ | 対応表のシナリオが実在し、`@ignore` でなく、`Then` / `match` がある（**実行はしない**。下の注） | `spec-trace check`（シナリオ） |
-| D11 | ルールの裏付け | 全ゲートに根拠ルールがあり、機械で確かめるルールにゲートがある。`build.gradle` でゲートが弱められていない（`qualityGate` の `dependsOn` からの除外・`ignoreFailures`・`failOnViolation`・`maxWarnings`・ゲートのタスクの `enabled` をリテラルの `false`・`true`・`0`・`true` 以外にする（`= true` のほか `!false`・`true || x`・変数・`Integer.MAX_VALUE` などの式も。`.set(…)`・`(…)` の書き方も）・ゲートのタスクの `onlyIf { … }`、`test` タスクでのテストの除外・絞り込み（karate 以外の `excludeTags` など）、D4 の下限の引き下げ・対象（`coverageTargets`）の縮小・除外）、D4 の閾値を外から下げていない、verify-gates・ワークフローでゲートを `-x` で外していない、spec-trace（D6〜D8・D10）を弱めていない（`--min-asserts` を 1 未満・変数にする、verify-gates の `spec_trace check` から `--enforce-drift`・`--require`・`--test-results` を外す）。D2・D5 の設定ファイル（`checkstyle.xml`・SpotBugs の `exclude.xml`）が基準（`traceability/gate-config-baseline.yaml`）より弱くない（モジュールの削除・設定の変更・抑止のフィルタ・`severity` の `ignore` / `info`・除外の追加・`build.gradle` での設定ファイルの差し替え） | `scripts/verify_authority.py` |
+| D11 | ルールの裏付け | 全ゲートに根拠ルールがあり、機械で確かめるルールにゲートがある。`build.gradle` でゲートが弱められていない（`qualityGate` の `dependsOn` からの除外・`ignoreFailures`・`failOnViolation`・`maxWarnings`・ゲートのタスクの `enabled` をリテラルの `false`・`true`・`0`・`true` 以外にする（`= true` のほか `!false`・`true || x`・変数・`Integer.MAX_VALUE` などの式も。`.set(…)`・`(…)` の書き方も）・ゲートのタスクの `onlyIf { … }`、`test` タスクでのテストの除外・絞り込み（karate 以外の `excludeTags` など）、D4 の下限の引き下げ・対象（`coverageTargets`）の縮小・除外）、D4 の閾値を外から下げていない、verify-gates・ワークフローでゲートを `-x` で外していない、spec-trace（D6〜D8・D10）を弱めていない（`--min-asserts` を 1 未満・変数にする、verify-gates の `spec_trace check` から `--enforce-drift`・`--require`・`--test-results` を外す）。D2・D5 の設定ファイル（`checkstyle.xml`・SpotBugs の `exclude.xml`）が基準（`traceability/gate-config-baseline.yaml`）より弱くない（モジュールの削除・設定の変更・抑止のフィルタ・`severity` の `ignore` / `info`・除外の追加・`build.gradle` での設定ファイルの差し替え）。D12 の初期化スクリプト（`scripts/pitest.gradle`）が基準（`traceability/gate-config-baseline.yaml`）と同じ（対象・書き換えの種類・時間切れなどを変えていない）、verify-gates・ワークフロー・`gradle.properties`・環境変数で `pitTargets`・`pitHistory` を渡していない | `scripts/verify_authority.py` |
+| D12 | 反証（ミューテーションテスト） | PIT がコードを書き換えてもテストが落ちなかったもの（見逃し）と、どのテストも通らなかったもの（未実行）が、すべて仕分けの一覧（`traceability/mutation-triage.yaml`）に理由付きで載っている（下の「反証（ミューテーションテスト）」） | `scripts/check_mutation.py`（PIT は `scripts/pitest.gradle`） |
 
 D2・D5 の設定を強める変更（Checkstyle のモジュールを足す・SpotBugs の除外を減らす）は基準を直さずに通ります。
 Checkstyle の設定値を変える・SpotBugs の除外を足すときは、理由を書いてレビューで承認を得てから、
@@ -40,8 +42,52 @@ D10 の Karate シナリオは、起動中のアプリと DB が要るので、�
 （Karate の JUnit XML を `--test-results` に渡せば、シナリオの結果も照合します）。
 実際に API を呼んで通ることは、dev-environment の CI（e2e ジョブ）と、RP3 のレビューで手元の `karateTest` の結果を見て確かめます。
 
-CI でマージ前に必須とするのは D1〜D11 全部です。要件の状態は、PR では `--require implemented`（途中段階でも全要件が実装済み）、
+CI でマージ前に必須とするのは D1〜D12 全部です。要件の状態は、PR では `--require implemented`（途中段階でも全要件が実装済み）、
 main への push では `--require proven`（全要件がテスト済み）を求めます。完了時（PR 前）は手元でも `--final`（`--require proven`）で確かめます。
+
+### 反証（ミューテーションテスト）
+
+D3・D4 は「テストが通った」「分岐を通った」までしか見ません。結果を確かめていないテストでも通ります。
+D12 では PIT（[pitest.org](https://pitest.org/)）が本体のコードを 1 か所ずつ書き換え（`<` を `<=` に、条件を反転、戻り値を空に など）、
+そのたびにテストを流して、テストが落ちるか（書き換えを見つけられるか）を確かめます。
+
+| PIT の結果 | この仕組みでの判定 |
+|---|---|
+| `KILLED`・`TIMED_OUT`・`MEMORY_ERROR` | 検出（テストが書き換えを見つけた） |
+| `SURVIVED` | 見逃し（書き換えてもテストが全部通った） |
+| `NO_COVERAGE` | 未実行（書き換えた行を通るテストが無い） |
+| `RUN_ERROR`・`NOT_STARTED`・`STARTED`・そのほか | 判定不能（テストを流せなかった・終わっていない）。1 件でもあれば失敗（PIT は `RUN_ERROR` を「検出」に数えるが、テストが見つけたわけではない） |
+| `NON_VIABLE` | 対象外（書き換えたクラスを JVM が読み込めない。テストの強さと関係ないので数えるだけ） |
+
+- 合格の基準は「見逃し・未実行が、すべて仕分けの一覧に載っている」「判定不能が 0 件」「検出が 1 件以上」。割合（スコア）の閾値は置かない
+  （割合は、見逃しを黙って残したまま上げられる。1 件ずつ理由を書かせる）
+- 一覧（[traceability/mutation-triage.yaml](../traceability/mutation-triage.yaml)）の `category` と担当:
+
+  | category | 意味 | 担当 |
+  |---|---|---|
+  | `test-gap` | 境界値などのテストが無い | tester がテストを足す |
+  | `weak-test` | 通ってはいるが結果を確かめていない | tester がアサーションを強くする |
+  | `unused-code` | 消しても結果が変わらないコード | coder が消す |
+  | `equivalent` | どんなテストでも見分けられない（等価な書き換え） | 直さない。理由を書く |
+  | `out-of-scope` | 単体テストの対象外（`main`・DB の結果を詰めるだけのクラスなど） | 直さない。理由を書く |
+
+- `test-gap`・`weak-test`・`unused-code` は直すまでの課題として載せる。直したら一覧から消す（消し忘れは `check_mutation.py` が警告する）。
+  このリポジトリの `template/` は写し元（dev-environment）と揃えるので、テストを足すのは写し元で行い、取り込んだら消す
+- 一覧に足す・`equivalent` / `out-of-scope` にするのは、レビューで理由を確かめる（見逃しを通すために理由をこじつけない。
+  [workflow.md](workflow.md#禁止事項ゲートのこじ開け) の禁止事項と同じ扱い）
+- 前回と今回の対応付けに行番号は使わない（修正でずれる）。クラス・メソッド・書き換えの種類・説明が同じものを同じ見逃しとみなす
+- ログの呼び出し（slf4j など）は PIT の既定で書き換えの対象外。`template/build.gradle` は写し元と揃えるので変えず、PIT は初期化スクリプト
+  （`scripts/pitest.gradle`）で付ける。JUnit 6 では、プラグインが足す `junit-platform-launcher`（1.x）と合わないので `addJUnitPlatformLauncher = false` にしている
+- verify-gates・CI は毎回全部のクラスを流す（このリポジトリで 30〜40 秒ほど）
+- 手元で早く確かめるときは、次の 2 つが使える。どちらも手元だけで、verify-gates・CI では使わない（D11 が検出する）
+  - `-PpitTargets=…`: 変えたクラスだけに絞る。`python scripts/check_mutation.py --changed-since origin/main` が
+    `origin/main` から分かれたあとに変えたクラス（コミット前・`git add` 前を含む）を `,` 区切りで出す
+  - `-PpitHistory`: 前回の結果（`template/build/pit-history/`）を使い回し、変わっていないと判断したクラスは流し直さない。
+    PIT の試験的な機能で、ほかのクラスの変更の影響を見落として古い結果を使うことがあるので、最後は全部流して確かめる
+  - 例: `template/gradlew -p template --init-script ../scripts/pitest.gradle pitest -PpitHistory -PpitTargets=$(python scripts/check_mutation.py --changed-since origin/main)`
+    （絞ったときの結果は一部のクラスだけなので、`check_mutation.py` は一覧のほかのクラスを「もう出ていない」と警告する）
+- `scripts/pitest.gradle` を変える（対象・書き換えの種類・時間切れなど）ときは、レビューで承認してから
+  `python scripts/verify_authority.py --write-baseline` で基準を同じ PR で更新する（D11 が基準との違いを検出する）
 
 ### 設計書の承認ハッシュ（pin）の変更には承認のラベル（spec-pin）
 

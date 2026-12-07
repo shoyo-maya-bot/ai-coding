@@ -23,6 +23,12 @@ run() {
 }
 # gate: java
 run "D1-D5,D9 Java" template/gradlew -p template --no-daemon --continue qualityGate
+# gate: mutation
+#   D12 は PIT でテストの強さを確かめる. 見逃し・未実行がすべて traceability/mutation-triage.yaml に仕分けてあれば通る
+mutation() {
+  template/gradlew -p template --no-daemon --init-script ../scripts/pitest.gradle pitest && "$PY" scripts/check_mutation.py
+}
+run "D12 mutation" mutation
 # gate: pytest
 run "tools tests" "$PY" -m pytest -q tools/spec-trace/tests tools/test-scaffold/tests tests
 # gate: ruff

@@ -1,0 +1,132 @@
+# D12 反証（ミューテーションテスト）の仕分けの一覧
+# PIT の見逃し（SURVIVED）と未実行（NO_COVERAGE）は、すべてここに載せる。載っていないものがあると
+# scripts/check_mutation.py が失敗する（guidelines/quality-gates.md の「反証（ミューテーションテスト）」）。
+#
+# - 同じ見逃しは「class・method・mutator・description」で決まる（行番号は修正でずれるので使わない）。
+#   同じメソッドに同じ書き換えが 2 つあるときは count を 2 にする
+# - category と担当:
+#     test-gap     どのテストも通らない・境界値などのテストが無い → tester がテストを足す
+#     weak-test    通ってはいるが結果を確かめていない           → tester がアサーションを強くする
+#     unused-code  消しても結果が変わらないコード               → coder が消す
+#     equivalent   どんなテストでも見分けられない（等価）       → 理由を書いて直さない
+#     out-of-scope 単体テストの対象外                           → 理由を書いて直さない
+# - test-gap・weak-test・unused-code は「直すまでの課題」。直したら、その行をここから消す
+#   （消し忘れは check_mutation.py が警告する）。template/ は写し元（dev-environment）と揃えるので、
+#   テストを足すのは写し元で行い、取り込んだら消す
+# - reason は人がレビューで確かめる。見逃しを通すために理由をこじつけない
+entries:
+  - id: P01
+    class: com.example.app.order.OrderImportService
+    method: parse
+    mutator: ConditionalsBoundaryMutator
+    description: changed conditional boundary
+    category: test-gap
+    reason: quantity の上限のちょうど境界（999）を通るテストが無い（下限の 1 は多くのテストが通るので、そちらの書き換えは検出済み）
+
+  - id: P02
+    class: com.example.app.order.OrderImportService
+    method: readQuoted
+    mutator: ConditionalsBoundaryMutator
+    description: changed conditional boundary
+    count: 2
+    category: test-gap
+    reason: 引用符で囲んだ値が行の最後の列にある場合（閉じた引用符の直後で行が終わる）のテストが無い
+
+  - id: P03
+    class: com.example.app.order.batch.DefaultFileFetcher
+    method: <init>
+    mutator: ConditionalsBoundaryMutator
+    description: changed conditional boundary
+    count: 2
+    category: test-gap
+    reason: app.batch.max-input-bytes のちょうど境界（1 と上限値）を指定するテストが無い
+
+  - id: P04
+    class: com.example.app.order.batch.DefaultFileFetcher
+    method: checkSize
+    mutator: ConditionalsBoundaryMutator
+    description: changed conditional boundary
+    category: test-gap
+    reason: ローカルのファイルがちょうど上限と同じ大きさの場合のテストが無い（acceptsFileExactlyAtLimit は S3 経由で、checkSize を通らない）
+
+  - id: P05
+    class: com.example.app.common.ApiExceptionHandler
+    method: isUnavailable
+    mutator: NegateConditionalsMutator
+    description: negated conditional
+    category: test-gap
+    reason: 原因の連鎖をたどる条件の反転（反転すると 1 段目しか見なくなる）。外側の例外は対象外で、原因（cause）が ConnectException などの例外を 503 にするテストが無い（今の 503 のテストは外側の例外そのものが対象のクラス）
+
+  - id: P06
+    class: com.example.app.common.ApiExceptionHandler
+    method: lambda$invalid$0
+    mutator: EmptyObjectReturnValsMutator
+    description: replaced return value with "" for com/example/app/common/ApiExceptionHandler::lambda$invalid$0
+    category: weak-test
+    reason: 入力チェックの失敗で返す details の中身（「項目名：メッセージ」）を、テストが確かめていない
+
+  - id: P07
+    class: com.example.app.common.ApiExceptionHandler
+    method: rootMessage
+    mutator: NegateConditionalsMutator
+    description: negated conditional
+    category: test-gap
+    reason: t.getCause() != null の反転。原因（cause）の無い DB の例外（例 DataAccessResourceFailureException("x")）では NullPointerException になり 503 を返せなくなるが、その場合のテストが無い（今のテストの例外は原因を持っている）
+
+  - id: P07b
+    class: com.example.app.common.ApiExceptionHandler
+    method: rootMessage
+    mutator: NegateConditionalsMutator
+    description: negated conditional
+    category: weak-test
+    reason: t.getCause() != t の反転。連鎖をたどらず外側の例外のメッセージになるだけで、エラーログに出す文字列をテストが確かめていない
+
+  - id: P08
+    class: com.example.app.common.ApiExceptionHandler
+    method: rootMessage
+    mutator: EmptyObjectReturnValsMutator
+    description: replaced return value with "" for com/example/app/common/ApiExceptionHandler::rootMessage
+    category: weak-test
+    reason: P07b と同じ（エラーログに出す文字列をテストが確かめていない）
+
+  - id: P09
+    class: com.example.app.AppApplication
+    method: main
+    mutator: NegateConditionalsMutator
+    description: negated conditional
+    count: 2
+    category: out-of-scope
+    reason: main は Spring の起動と System.exit を行うので単体テストでは呼ばない（終了コードの決め方は startupFailureExitCode のテストで確かめている）
+
+  - id: P10
+    class: com.example.app.AppApplication
+    method: main
+    mutator: VoidMethodCallMutator
+    description: removed call to java/lang/System::exit
+    count: 2
+    category: out-of-scope
+    reason: P09 と同じ（System.exit を呼ぶ main は単体テストの対象外）
+
+  - id: P11
+    class: com.example.app.batch.BatchJobGuard
+    method: run
+    mutator: NegateConditionalsMutator
+    description: negated conditional
+    category: weak-test
+    reason: 不正なジョブ ID のエラーログで、未指定のときに「(未指定)」と出すかをテストが確かめていない
+
+  - id: P12
+    class: com.example.app.member.MemberRecord
+    method: getEmail
+    mutator: EmptyObjectReturnValsMutator
+    description: replaced return value with "" for com/example/app/member/MemberRecord::getEmail
+    category: out-of-scope
+    reason: 登録（INSERT）の引数で、getter は MyBatis が #{email} を作るときだけ呼ぶ。単体テストは Mapper を差し替えるので通らない。DB を使う結合テスト（Karate）の GET で email を読み戻して確かめている（Karate は CI では実行しない）
+
+  - id: P13
+    class: com.example.app.member.MemberRecord
+    method: getName
+    mutator: EmptyObjectReturnValsMutator
+    description: replaced return value with "" for com/example/app/member/MemberRecord::getName
+    category: out-of-scope
+    reason: P12 と同じく getter は MyBatis が #{name} を作るときだけ呼ぶ。ただし Karate も name は DB から読み戻していない（登録の応答は toMember() の値）。読み戻しを足すのは写し元（dev-environment）の Karate 側

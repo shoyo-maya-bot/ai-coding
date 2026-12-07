@@ -23,9 +23,13 @@
   - verify-gates.sh / .ps1 の spec_trace check から --enforce-drift・--require・--test-results を外していない
 - D2・D5 の設定ファイル（checkstyle.xml・spotbugs の exclude.xml）が基準（traceability/gate-config-baseline.yaml）
   より弱くない（モジュールの削除・設定の変更・抑止のフィルタ・除外の追加・設定ファイルの差し替え）
+- D12 の初期化スクリプト（scripts/pitest.gradle）が基準と同じ（対象・書き換えの種類・時間切れなどを変えていない）。
+  verify-gates・ワークフロー・gradle.properties・この実行の環境変数で pitTargets（対象の絞り込み）・
+  pitHistory（前回の結果の使い回し）を渡していない
 
 使い方: python scripts/verify_authority.py [ROOT] [--write-baseline]
-  --write-baseline  今の checkstyle.xml・exclude.xml を基準として書いてから検証する（強める変更・承認した除外のとき）
+  --write-baseline  今の checkstyle.xml・exclude.xml・pitest.gradle を基準として書いてから検証する
+                    （強める変更・承認した除外・承認した pitest.gradle の変更のとき）
 
 終了コード: 0 問題なし / 1 問題あり
 """
@@ -53,6 +57,7 @@ PLUGIN_TASKS = {
 TOOLS = {
     "spec-trace": "tools/spec-trace",
     "verify_authority.py": "scripts/verify_authority.py",
+    "check_mutation.py": "scripts/check_mutation.py",
     "reviewer": ".github/agents/reviewer.agent.md",
 }
 
@@ -275,10 +280,64 @@ def check_gate_strength(root: Path, gradle_tasks: set[str]) -> list[str]:
         + check_excluded_tasks(root, gradle_tasks)
         + check_spec_trace_args(root)
         + check_tool_configs(root, code)
+        + check_mutation_scope(root)
     )
 
 
 _EXCLUDE_TASK = re.compile(r"(?:^|\s)(?:-x|--exclude-task)[\s=]+['\"]?:?(\w+)", re.M)
+
+
+# D12（scripts/pitest.gradle）. 対象・書き換えの種類・時間切れの設定などは、どれを変えても検出を弱められるので、
+# 中身（コメントと空行を除いた行）を基準（traceability/gate-config-baseline.yaml の pitest_gradle）と比べる
+PITEST_GRADLE = "scripts/pitest.gradle"
+# 手元で早く確かめるためだけのプロパティ（対象の絞り込み・前回の結果の使い回し）. ゲートの経路では渡さない
+PIT_LOCAL_PROPS = ("pitTargets", "pitHistory")
+
+
+def pitest_lines(path: Path) -> list[str]:
+    """pitest.gradle のコメント（// と /* */）と空行を除き、空白を詰めた行."""
+    text = re.sub(r"/\*.*?\*/", " ", path.read_text(encoding="utf-8"), flags=re.S)
+    lines = (re.sub(r"\s+", " ", re.sub(r"//.*$", "", ln)).strip() for ln in text.splitlines())
+    return [ln for ln in lines if ln]
+
+
+def check_mutation_scope(root: Path) -> list[str]:
+    """D12 を弱めていないか（pitest.gradle が基準と同じ・ゲートの経路や設定で -PpitTargets を渡していない）."""
+    errors: list[str] = []
+    path = root / PITEST_GRADLE
+    if not path.is_file():
+        return [f"ゲートの弱体化: {PITEST_GRADLE} がありません（D12 が実行されない）"]
+    base_path = root / BASELINE
+    base = yaml.safe_load(base_path.read_text(encoding="utf-8")) or {} if base_path.is_file() else {}
+    expected = base.get("pitest_gradle")
+    actual = pitest_lines(path)
+    if expected is None:
+        errors.append(f"ゲートの弱体化の基準 {BASELINE} に pitest_gradle がありません（--write-baseline で作る）")
+    elif actual != expected:
+        changed = [ln for ln in actual if ln not in expected] + [
+            f"（消した）{ln}" for ln in expected if ln not in actual
+        ]
+        errors.append(
+            f"ゲートの弱体化の恐れ: {PITEST_GRADLE} が基準と違います（{' / '.join(changed[:3]) or '順番'}）。"
+            "D12 の対象・書き換え・時間切れを変える変更は、レビューで承認してから --write-baseline で基準を更新する"
+        )
+    files = [root / "template/gradle.properties", root / "gradle.properties", *_gate_runner_files(root)]
+    for f in files:
+        if not f.is_file():
+            continue
+        text = _code_lines(f.read_text(encoding="utf-8-sig"))
+        for m in re.finditer("|".join(PIT_LOCAL_PROPS), text):
+            errors.append(
+                f"ゲートの弱体化: {f.relative_to(root).as_posix()}:{_line(text, m.start())}: {m.group(0)}"
+                "（D12 は毎回全部のクラスを流す。絞る・前回の結果を使うのは手元で早く確かめるときだけ）"
+            )
+    for prop in PIT_LOCAL_PROPS:
+        if os.environ.get(f"ORG_GRADLE_PROJECT_{prop}") is not None:
+            errors.append(f"ゲートの弱体化: 環境変数 ORG_GRADLE_PROJECT_{prop}（D12 が全部を流さなくなる）")
+        for name in ("GRADLE_OPTS", "JAVA_OPTS", "JAVA_TOOL_OPTIONS"):
+            if prop in os.environ.get(name, ""):
+                errors.append(f"ゲートの弱体化: 環境変数 {name} に {prop}（D12 が全部を流さなくなる）")
+    return errors
 
 
 def _gate_runner_files(root: Path) -> list[Path]:
@@ -446,6 +505,7 @@ def current_baseline(root: Path) -> dict[str, list[str]]:
     return {
         "checkstyle_modules": checkstyle_modules(root / CHECKSTYLE_XML),
         "spotbugs_excludes": spotbugs_excludes(root / SPOTBUGS_EXCLUDE_XML),
+        "pitest_gradle": pitest_lines(root / PITEST_GRADLE) if (root / PITEST_GRADLE).is_file() else [],
     }
 
 
@@ -568,7 +628,7 @@ def verify(root: Path) -> list[str]:
 def write_baseline(root: Path) -> Path:
     path = root / BASELINE
     head = (
-        "# D2（checkstyle.xml）・D5（exclude.xml）の基準。\n"
+        "# D2（checkstyle.xml）・D5（exclude.xml）・D12（scripts/pitest.gradle）の基準。\n"
         "# scripts/verify_authority.py（D11）がこれより弱い設定を検出する。更新は\n"
         "# python scripts/verify_authority.py --write-baseline（強める変更、またはレビューで承認した除外のときだけ）\n"
     )
