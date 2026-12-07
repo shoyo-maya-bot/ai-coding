@@ -21,9 +21,9 @@ NON_VIABLE（書き換えたクラスを JVM が読み込めない）は、テ�
 from __future__ import annotations
 
 import argparse
-import subprocess
+import subprocess  # nosec B404 — git を引数のリストで呼ぶだけ（シェルを通さない）
 import sys
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # nosec B405  # 手元の PIT が書いた mutations.xml だけを読む
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -80,7 +80,8 @@ class Mutation:
 
 def load_report(path: Path) -> list[Mutation]:
     rows = []
-    for m in ET.parse(path).getroot().iter("mutation"):
+    root = ET.parse(path).getroot()  # nosec B314  # 手元の PIT が書いた結果だけ。外部 DTD は読みに行かない
+    for m in root.iter("mutation"):
         key = Key(
             m.findtext("mutatedClass", ""),
             m.findtext("mutatedMethod", ""),
@@ -171,7 +172,7 @@ def check(report: Path, triage: Path) -> tuple[list[str], list[str], str]:
 
 
 def _git(root: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout  # nosec B603 B607
 
 
 def changed_classes(ref: str, root: Path) -> list[str]:
