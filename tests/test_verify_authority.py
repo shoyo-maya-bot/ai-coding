@@ -405,6 +405,68 @@ class GateStrengthTest(RepoCopy):
         verify_authority.write_baseline(self.tmp)
         self.assertEqual(self.errors(), [])
 
+    # --- D12: ミューテーションテストの対象を狭めない ---
+
+    def test_mutation_targets_narrowed(self):
+        self.edit(
+            "scripts/pitest.gradle",
+            "targetClasses = ['com.example.app.*']",
+            "targetClasses = ['com.example.app.order.*']",
+        )
+        self.assert_weakened("pitest.gradle", "targetClasses")
+
+    def test_mutation_excluded_classes_widened(self):
+        self.edit("scripts/pitest.gradle", "'*Configuration', '*Config'", "'*Configuration', '*Config', '*Service'")
+        self.assert_weakened("pitest.gradle", "excludedClasses")
+
+    def test_mutation_mutators_or_excluded_methods(self):
+        for line in ("mutators = ['CONDITIONALS_BOUNDARY']", "excludedMethods = ['parse']", "avoidCallsTo = ['java']"):
+            with self.subTest(line=line):
+                self.edit("scripts/pitest.gradle", "outputFormats", f"{line}\n            outputFormats")
+                self.assert_weakened("pitest.gradle", line.split()[0])
+                self.setUp()
+
+    def test_mutation_comment_is_ignored(self):
+        self.edit("scripts/pitest.gradle", "outputFormats", "// mutators は既定のまま\n            outputFormats")
+        self.assertEqual(self.errors(), [])
+
+    def test_mutation_pit_targets_in_gate_runner(self):
+        self.edit("scripts/verify-gates.sh", "pitest.gradle pitest", "pitest.gradle pitest -PpitTargets=a.B")
+        self.assert_weakened("verify-gates.sh", "pitTargets")
+        self.setUp()
+        self.edit("scripts/verify-gates.sh", "pitest.gradle pitest", "pitest.gradle pitest -PpitHistory")
+        self.assert_weakened("verify-gates.sh", "pitHistory")
+
+    def test_mutation_pit_targets_in_gradle_properties_or_env(self):
+        (self.tmp / "template/gradle.properties").write_text("pitTargets=a.B\n", encoding="utf-8")
+        self.assert_weakened("gradle.properties", "pitTargets")
+        (self.tmp / "template/gradle.properties").unlink()
+        with mock.patch.dict(os.environ, {"ORG_GRADLE_PROJECT_pitTargets": "a.B"}):
+            self.assertTrue(any("ORG_GRADLE_PROJECT_pitTargets" in e for e in verify_authority.verify(self.tmp)))
+
+    def test_mutation_other_bypasses(self):
+        cases = [
+            ("outputFormats", "timeoutConstInMillis = 1\n            outputFormats"),
+            ("targetClasses = ['com.example.app.*']", "/* targetClasses = ['com.example.app.*'] */"),
+            ("failWhenNoMutations = false", "failWhenNoMutations = false\n            targetClasses = ['x.*']"),
+            ("if (project.hasProperty('pitHistory')) {", "if (true) {"),
+        ]
+        for old, new in cases:
+            with self.subTest(new=new):
+                self.edit("scripts/pitest.gradle", old, new)
+                self.assert_weakened("pitest.gradle", "基準と違います")
+                self.setUp()
+
+    def test_mutation_reviewed_change_accepted_with_baseline(self):
+        self.edit("scripts/pitest.gradle", "outputFormats", "timeoutFactor = 2\n            outputFormats")
+        self.assertTrue(self.errors())
+        verify_authority.write_baseline(self.tmp)
+        self.assertEqual(self.errors(), [])
+
+    def test_mutation_script_missing(self):
+        (self.tmp / "scripts/pitest.gradle").unlink()
+        self.assert_weakened("pitest.gradle", "ありません")
+
 
 if __name__ == "__main__":
     unittest.main()

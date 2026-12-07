@@ -25,6 +25,12 @@ function Invoke-Gate([string]$Name, [scriptblock]$Command) {
 }
 # gate: java
 Invoke-Gate 'D1-D5,D9 Java' { & .\template\gradlew.bat -p template --no-daemon --continue qualityGate }
+# gate: mutation
+#   D12 は PIT でテストの強さを確かめる. 見逃し・未実行がすべて traceability/mutation-triage.yaml に仕分けてあれば通る
+Invoke-Gate 'D12 mutation' {
+    & .\template\gradlew.bat -p template --no-daemon --init-script ../scripts/pitest.gradle pitest
+    if ($LASTEXITCODE -eq 0) { & $py scripts/check_mutation.py }
+}
 # gate: pytest
 Invoke-Gate 'tools tests' { & $py -m pytest -q tools/spec-trace/tests tools/test-scaffold/tests tests }
 # gate: ruff
